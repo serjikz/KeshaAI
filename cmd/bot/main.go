@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"strings"
@@ -42,7 +43,12 @@ func run(getMeOnly bool) error {
 	}
 
 	fmt.Println("Ожидаю сообщения. Для остановки нажми Ctrl+C.")
-	err := telegram.Poll(ctx, token, printUpdate, func(err error, delay time.Duration) {
+	send := func(chatID int64, text string) error {
+		return telegram.SendMessage(ctx, token, chatID, text)
+	}
+	err := telegram.Poll(ctx, token, func(update telegram.Update) error {
+		return echoUpdate(update, send, log.Default())
+	}, func(err error, delay time.Duration) {
 		fmt.Fprintf(os.Stderr, "%v; повтор через %s\n", err, delay)
 	})
 	// Отмена по Ctrl+C — штатное завершение, а не ошибка запуска.
@@ -52,25 +58,27 @@ func run(getMeOnly bool) error {
 	return err
 }
 
-func printUpdate(update telegram.Update) error {
-	if update.Message == nil || update.Message.Text == "" {
+func echoUpdate(update telegram.Update, send func(int64, string) error, logger *log.Logger) error {
+	msg := update.Message
+	if msg == nil || strings.TrimSpace(msg.Text) == "" {
 		return nil // Намеренный пропуск тоже продвигает offset.
 	}
-	// ID отправителя берём из from, а не из chat: в группе это разные сущности.
 	sender := "отправитель не указан"
-	if from := update.Message.From; from != nil {
+	if from := msg.From; from != nil {
 		sender = fmt.Sprintf("user_id=%d", from.ID)
 		if from.Username != "" {
 			sender += " @" + from.Username
 		}
 	}
+	// %q экранирует переносы и управляющие символы, чтобы запись осталась одной строкой.
+	logger.Printf("Получено текстовое сообщение: update_id=%d chat_id=%d sender=%s text=%q",
+		update.ID, msg.Chat.ID, sender, msg.Text)
 
-	// %q экранирует переносы и управляющие символы в тексте сообщения.
-	_, err := fmt.Printf(
-		"Получено текстовое сообщение: update_id=%d chat_id=%d sender=%s text=%q\n",
-		update.ID, update.Message.Chat.ID, sender, update.Message.Text,
-	)
-	return err
+	// Отвечаем чату, а не отправителю. TrimSpace выше служит только проверкой.
+	if err := send(msg.Chat.ID, msg.Text); err != nil {
+		return fmt.Errorf("update_id=%d: %w", update.ID, err)
+	}
+	return nil
 }
 
 func printProfile(ctx context.Context, token string) error {
