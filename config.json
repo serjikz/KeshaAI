@@ -1,0 +1,7 @@
+{
+  "ai": {
+    "base_url": "https://api.proxyapi.ru/v1",
+    "model": "openai/gpt-5.4-nano",
+    "timeout_seconds": 30
+  }
+}
