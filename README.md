@@ -37,7 +37,13 @@ go test ./...
 | [`cmd/bot`](cmd/bot) | Запуск, конфигурация и обработка сообщений |
 | [`internal/telegram`](internal/telegram) | Опрос Telegram Bot API и отправка ответов |
 | [`internal/ai`](internal/ai) | Клиент OpenAI-совместимого Chat Completions API |
-| [`docs`](docs) | [Спецификация](docs/KeshaAI_specification.md), [план развития](docs/KeshaAI_roadmap.md) и [описание long polling](docs/KeshaAI_long_polling.md) |
+| [`docs`](docs) | [План развития](docs/KeshaAI_roadmap.md) и [описание long polling](docs/KeshaAI_long_polling.md) |
+
+## Спецификации
+
+- [Telegram](docs/specs/telegram.md) — получение обновлений, доставка ответов и обработка сбоев.
+- [AI](docs/specs/ai.md) — требования к API модели и поведение при ошибках.
+- [Контекст диалога](docs/specs/context.md) — согласованные требования к истории и сжатию. Пока не реализовано.
 
 ## Данные и доступ
 
