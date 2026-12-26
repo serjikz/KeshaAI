@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$goose = Get-Command goose -CommandType Application -ErrorAction SilentlyContinue
+$goose = Get-Command goose -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $goose) {
     throw 'Goose is not installed or is not on PATH. See docs/manual/migrations.md.'
 }

@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$docker = Get-Command docker -CommandType Application -ErrorAction SilentlyContinue
+$docker = Get-Command docker -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $docker) {
     throw 'Docker is not installed or is not on PATH. See docs/manual/docker-postgresql.md.'
 }
