@@ -12,6 +12,8 @@ import (
 
 	"KeshaAI/internal/ai"
 	"KeshaAI/internal/telegram"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -33,6 +35,10 @@ func run() error {
 	if apiKey == "" {
 		return fmt.Errorf("переменная окружения ProxyAPIKey не задана или пуста")
 	}
+	dsn := os.Getenv("DATABASE_URL")
+	if strings.TrimSpace(dsn) == "" {
+		return fmt.Errorf("переменная окружения DATABASE_URL не задана или пуста")
+	}
 	cfg, err := loadAIConfig("config.json")
 	if err != nil {
 		return err
@@ -47,6 +53,31 @@ func run() error {
 	// Ctrl+C отменяет контекст; stop снимает подписку на сигнал при выходе из run.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	poolConfig, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		// Ошибка разбора DSN может содержать учётные данные.
+		return fmt.Errorf("не удалось разобрать DATABASE_URL")
+	}
+	const connectTimeout = 5 * time.Second
+	poolConfig.ConnConfig.ConnectTimeout = connectTimeout
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	if err != nil {
+		return fmt.Errorf("не удалось создать пул PostgreSQL: %w", err)
+	}
+	defer pool.Close()
+
+	// Дедлайн проверки подключения действует только при запуске бота.
+	checkCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	err = pool.Ping(checkCtx)
+	cancel()
+	if err != nil {
+		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("не удалось подключиться к PostgreSQL: %w", err)
+	}
+	fmt.Println("Подключение к PostgreSQL успешно.")
 
 	fmt.Println("Ожидаю сообщения. Для остановки нажми Ctrl+C.")
 	send := func(ctx context.Context, chatID int64, text string) error {
