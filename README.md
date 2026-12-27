@@ -30,11 +30,22 @@ go test ./...
 
 Для отладки в VS Code установи расширение **Go** и выбери конфигурацию **Go: KeshaAI** в панели **Run and Debug**. Запусти VS Code с переменными окружения `KeshaAITelegramToken` и `ProxyAPIKey`. Нажми `F5` для запуска отладчика.
 
+### Проверка PostgreSQL
+
+После запуска локального PostgreSQL, применения миграции и настройки роли `kesha_app` выполни из корня проекта в PowerShell 7.2 или новее.
+
+```powershell
+.\utils\dbcheck.ps1
+```
+
+Скрипт запросит пароль роли с маскированием ввода, передаст строку подключения к локальной базе `kesha_ai` в переменной `DATABASE_URL` и запустит `go run ./cmd/dbcheck`. При успехе утилита выведет результат `SELECT 1`, роль и имя базы, затем завершится.
+
 ## Устройство проекта
 
 | Каталог | Назначение |
 | --- | --- |
 | [`cmd/bot`](cmd/bot) | Запуск, конфигурация и обработка сообщений |
+| [`cmd/dbcheck`](cmd/dbcheck) | Ручная проверка подключения к PostgreSQL |
 | [`internal/telegram`](internal/telegram) | Опрос Telegram Bot API и отправка ответов |
 | [`internal/ai`](internal/ai) | Клиент OpenAI-совместимого Chat Completions API |
 | [`docs`](docs) | [План развития](docs/KeshaAI_roadmap.md) и [описание long polling](docs/KeshaAI_long_polling.md) |
