@@ -34,15 +34,27 @@ SELECT id, telegram_id, created_at FROM users ORDER BY id;
 
 ## Тесты и отладка
 
+Обычные тесты запускаются без Docker и PostgreSQL.
+
 ```sh
 go test ./...
 ```
 
-Интеграционный тест поиска и создания пользователей запускается при заданных `KeshaAITestDatabaseDSN` и `KeshaAITestDatabasePassword` для отдельной базы `kesha_test` с применёнными миграциями и ролью `kesha_app`. Тест создаёт записи в этой базе.
+Для интеграционных тестов нужны запущенный Docker и Goose CLI `v3.30.2`, доступный в `PATH`. Testcontainers `v0.45.0` автоматически запускает отдельный контейнер из образа `postgres:17` с динамическим портом, создаёт временную БД `kesha_test`, применяет миграции из `migrations/` и настраивает роль `kesha_app`. Учётные данные генерируются тестом, контейнер и его данные удаляются после выполнения.
 
-```sh
-go test ./internal/postgres -run TestGetOrCreateUser -count=1
+Запуск интеграционных тестов пакета PostgreSQL из корня проекта:
+
+```powershell
+go test -tags=integration -count=1 -v ./internal/postgres
 ```
+
+Тег `integration` включает интеграционные тесты, а `-count=1` отключает кеширование результатов. Для двух последовательных запусков `TestGetOrCreateUser` используй:
+
+```powershell
+go test -tags=integration -run '^TestGetOrCreateUser$' -count=2 -v ./internal/postgres
+```
+
+Если запуск завершился ошибкой, проверь доступность Docker (`docker info`) и Goose (`goose -version`). При первом запуске Docker может загрузить образы PostgreSQL и служебного контейнера Ryuk. Состояние ресурсов после теста можно проверить командами `docker ps -a` и `docker volume ls`.
 
 Для отладки в VS Code установи расширение **Go** и выбери конфигурацию **Go: KeshaAI** в панели **Run and Debug**. Запусти VS Code с переменными окружения `KeshaAITelegramToken`, `ProxyAPIKey` и `KeshaAIDataBaseAppPassword`. Нажми `F5` для запуска отладчика.
 

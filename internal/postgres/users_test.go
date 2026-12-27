@@ -1,37 +1,19 @@
+//go:build integration
+
 package postgres
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 )
 
 func TestGetOrCreateUser(t *testing.T) {
-	dsn := os.Getenv("KeshaAITestDatabaseDSN")
-	if dsn == "" {
-		t.Skip("для проверки пользователей требуется отдельная тестовая БД")
-	}
-	password := os.Getenv("KeshaAITestDatabasePassword")
-	if password == "" {
-		t.Fatal("не задан KeshaAITestDatabasePassword")
-	}
+	// Подготовка контейнера, миграций и проверка роли имеют собственные таймауты.
+	pool := newTestPool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	pool, err := NewPool(ctx, dsn, password)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
 
-	// Проверяем фактическую БД и роль до первого INSERT.
-	var database, role string
-	if err := pool.QueryRow(ctx, "SELECT current_database(), current_user").Scan(&database, &role); err != nil {
-		t.Fatal(err)
-	}
-	if database != "kesha_test" || role != "kesha_app" {
-		t.Fatal("тест требует отдельную БД kesha_test и роль kesha_app")
-	}
 	store := NewStore(pool)
 	telegramID := time.Now().UnixNano()
 	firstID, err := store.GetOrCreateUser(ctx, telegramID)
