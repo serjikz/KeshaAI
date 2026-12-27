@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"errors"
@@ -11,11 +11,12 @@ import (
 	"time"
 )
 
-func TestLoadAIConfig(t *testing.T) {
+func TestLoadConfig(t *testing.T) {
 	const baseURL = "https://api.proxyapi.ru/v1"
 	const model = "openai/gpt-5-mini"
+	const dsn = "postgres://kesha_app@127.0.0.1:5432/kesha_ai?sslmode=disable"
 	configJSON := func(url, model, timeout string) string {
-		return fmt.Sprintf(`{"ai":{"base_url":%q,"model":%q,"timeout_seconds":%s}}`, url, model, timeout)
+		return fmt.Sprintf(`{"ai":{"base_url":%q,"model":%q,"timeout_seconds":%s},"postgres":{"dsn":%q}}`, url, model, timeout, dsn)
 	}
 	validJSON := configJSON(baseURL, model, "30")
 	for _, tt := range []struct {
@@ -45,7 +46,7 @@ func TestLoadAIConfig(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.body), 0600); err != nil {
 				t.Fatal(err)
 			}
-			got, err := loadAIConfig(path)
+			got, err := Load(path)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("ошибка = %v, ожидалась ошибка с %q", err, tt.wantErr)
@@ -58,7 +59,7 @@ func TestLoadAIConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := aiConfig{BaseURL: baseURL, Model: model, Timeout: 30 * time.Second}
+			want := Config{AI: AIConfig{BaseURL: baseURL, Model: model, Timeout: 30 * time.Second}, Postgres: PostgresConfig{DSN: dsn}}
 			if got != want {
 				t.Errorf("конфигурация = %+v, ожидалась %+v", got, want)
 			}
@@ -66,9 +67,53 @@ func TestLoadAIConfig(t *testing.T) {
 	}
 }
 
-func TestLoadAIConfigMissingFile(t *testing.T) {
-	_, err := loadAIConfig(filepath.Join(t.TempDir(), "config.json"))
+func TestLoadConfigMissingFile(t *testing.T) {
+	_, err := Load(filepath.Join(t.TempDir(), "config.json"))
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("ошибка = %v, ожидалась ошибка отсутствия файла", err)
+	}
+}
+
+func TestLoadPostgres(t *testing.T) {
+	const dsn = "postgres://kesha_app@127.0.0.1:5432/kesha_ai?sslmode=disable"
+	for _, tt := range []struct {
+		name, body, wantErr string
+	}{
+		{name: "valid DSN", body: fmt.Sprintf(`{"postgres":{"dsn":%q}}`, dsn)},
+		{name: "missing DSN", body: `{}`, wantErr: "postgres.dsn"},
+		{name: "missing database", body: `{"postgres":{"dsn":"postgres://kesha_app@localhost"}}`, wantErr: "postgres.dsn"},
+		{name: "missing role", body: `{"postgres":{"dsn":"postgres://localhost/kesha_ai"}}`, wantErr: "postgres.dsn"},
+		{name: "password in URL", body: `{"postgres":{"dsn":"postgres://kesha_app:test-only-secret@localhost/kesha_ai"}}`, wantErr: "пароль"},
+		{name: "password in query", body: `{"postgres":{"dsn":"postgres://kesha_app@localhost/kesha_ai?password=test-only-secret"}}`, wantErr: "пароль"},
+		{name: "password field", body: `{"postgres":{"dsn":"postgres://kesha_app@localhost/kesha_ai","password":"test-only-secret"}}`, wantErr: "неизвестное поле"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tt.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := LoadPostgres(path)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || strings.Contains(err.Error(), "test-only-secret") {
+					t.Fatalf("ожидалась безопасная ошибка с %q, получено: %v", tt.wantErr, err)
+				}
+				return
+			}
+			if err != nil || got.DSN != dsn {
+				t.Fatalf("не удалось прочитать DSN: %v", err)
+			}
+		})
+	}
+}
+
+func TestPostgresPassword(t *testing.T) {
+	t.Setenv(PostgresPasswordEnv, " ")
+	if _, err := PostgresPassword(); err == nil || !strings.Contains(err.Error(), PostgresPasswordEnv) {
+		t.Fatal("ожидалась ошибка о пустой переменной")
+	}
+	const password = " test-only:password@ "
+	t.Setenv(PostgresPasswordEnv, password)
+	if got, err := PostgresPassword(); err != nil || got != password {
+		t.Fatal("пароль должен передаваться без изменения")
 	}
 }

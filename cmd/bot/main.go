@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"KeshaAI/internal/ai"
+	"KeshaAI/internal/config"
+	"KeshaAI/internal/postgres"
 	"KeshaAI/internal/telegram"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -35,40 +35,33 @@ func run() error {
 	if apiKey == "" {
 		return fmt.Errorf("переменная окружения ProxyAPIKey не задана или пуста")
 	}
-	dsn := os.Getenv("DATABASE_URL")
-	if strings.TrimSpace(dsn) == "" {
-		return fmt.Errorf("переменная окружения DATABASE_URL не задана или пуста")
-	}
-	cfg, err := loadAIConfig("config.json")
+	dbPassword, err := config.PostgresPassword()
 	if err != nil {
 		return err
 	}
-	provider := ai.NewProxyAPIClient(cfg.BaseURL, cfg.Model, apiKey, cfg.Timeout)
+	cfg, err := config.Load("config.json")
+	if err != nil {
+		return err
+	}
+	provider := ai.NewProxyAPIClient(cfg.AI.BaseURL, cfg.AI.Model, apiKey, cfg.AI.Timeout)
 	messageLog := messageLogger{
 		logger: log.Default(),
-		model:  cfg.Model,
-		redact: strings.NewReplacer(token, "[скрыто]", apiKey, "[скрыто]"),
+		model:  cfg.AI.Model,
+		redact: strings.NewReplacer(token, "[скрыто]", apiKey, "[скрыто]", dbPassword, "[скрыто]"),
 	}
 
 	// Ctrl+C отменяет контекст; stop снимает подписку на сигнал при выходе из run.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	poolConfig, err := pgxpool.ParseConfig(dsn)
+	pool, err := postgres.NewPool(ctx, cfg.Postgres.DSN, dbPassword)
 	if err != nil {
-		// Ошибка разбора DSN может содержать учётные данные.
-		return fmt.Errorf("не удалось разобрать DATABASE_URL")
-	}
-	const connectTimeout = 5 * time.Second
-	poolConfig.ConnConfig.ConnectTimeout = connectTimeout
-	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
-	if err != nil {
-		return fmt.Errorf("не удалось создать пул PostgreSQL: %w", err)
+		return err
 	}
 	defer pool.Close()
 
 	// Дедлайн проверки подключения действует только при запуске бота.
-	checkCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	checkCtx, cancel := context.WithTimeout(ctx, postgres.ConnectTimeout)
 	err = pool.Ping(checkCtx)
 	cancel()
 	if err != nil {
@@ -78,13 +71,14 @@ func run() error {
 		return fmt.Errorf("не удалось подключиться к PostgreSQL: %w", err)
 	}
 	fmt.Println("Подключение к PostgreSQL успешно.")
+	users := postgres.NewStore(pool)
 
 	fmt.Println("Ожидаю сообщения. Для остановки нажми Ctrl+C.")
 	send := func(ctx context.Context, chatID int64, text string) error {
 		return telegram.SendMessage(ctx, token, chatID, text)
 	}
 	err = telegram.Poll(ctx, token, func(update telegram.Update) error {
-		return replyToUpdate(ctx, update, provider, send, messageLog)
+		return replyToUpdate(ctx, update, users, provider, send, messageLog)
 	}, func(err error, delay time.Duration) {
 		fmt.Fprintf(os.Stderr, "%v; повтор через %s\n", err, delay)
 	})

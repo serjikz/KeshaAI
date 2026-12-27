@@ -22,6 +22,11 @@ type AIProvider interface {
 	Reply(ctx context.Context, text string) (string, error)
 }
 
+// UserStore предоставляет обработчику только операцию, нужную для регистрации.
+type UserStore interface {
+	GetOrCreateUser(ctx context.Context, telegramID int64) (int64, error)
+}
+
 type messageLogger struct {
 	logger *log.Logger
 	model  string
@@ -37,7 +42,7 @@ func (l messageLogger) preview(text string) string {
 	return text
 }
 
-func replyToUpdate(ctx context.Context, update telegram.Update, provider AIProvider,
+func replyToUpdate(ctx context.Context, update telegram.Update, users UserStore, provider AIProvider,
 	send func(context.Context, int64, string) error, logs messageLogger) error {
 	msg := update.Message
 	if msg == nil || strings.TrimSpace(msg.Text) == "" {
@@ -45,6 +50,16 @@ func replyToUpdate(ctx context.Context, update telegram.Update, provider AIProvi
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if msg.From != nil && msg.From.ID > 0 {
+		// После успешного сохранения пользователя можно обращаться к модели.
+		_, err := users.GetOrCreateUser(ctx, msg.From.ID)
+		if stopErr := ctx.Err(); stopErr != nil {
+			return stopErr
+		}
+		if err != nil {
+			return fmt.Errorf("update_id=%d: не удалось получить пользователя: %w", update.ID, err)
+		}
 	}
 	sender := "неизвестен"
 	if msg.From != nil {

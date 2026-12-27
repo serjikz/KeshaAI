@@ -10,6 +10,8 @@ KeshaAI — учебный Telegram-бот на Go. Он получает тек
 
 Перед запуском бота запусти локальный PostgreSQL и убедись, что роль `kesha_app` может подключиться к базе `kesha_ai` (см. раздел «Проверка PostgreSQL»).
 
+Строка подключения без пароля находится в `postgres.dsn` файла `config.json`. Пароль роли `kesha_app` передай в переменной окружения `KeshaAIDataBaseAppPassword`. После создания переменной окружения пользователя Windows перезапусти терминал или VS Code, чтобы новый процесс её получил.
+
 Для другого OpenAI-совместимого сервера укажи его базовый HTTPS-адрес в `ai.base_url`, идентификатор модели в `ai.model` и передай ключ этого сервера в `ProxyAPIKey`. При любом адресе API бот требует непустую переменную `ProxyAPIKey` и отправляет её значение как Bearer-токен в запросах к `/chat/completions`.
 
 Таймаут запроса в секундах задаётся в `ai.timeout_seconds`. После изменения настроек перезапусти бота.
@@ -19,20 +21,16 @@ KeshaAI — учебный Telegram-бот на Go. Он получает тек
 ```powershell
 $env:KeshaAITelegramToken = Read-Host -Prompt 'Токен Telegram-бота' -MaskInput
 $env:ProxyAPIKey = Read-Host -Prompt 'Ключ ProxyAPI' -MaskInput
-$dbPassword = Read-Host -Prompt 'PostgreSQL password (kesha_app)' -MaskInput
-$previousDbString = $env:DATABASE_URL
-$env:DATABASE_URL = "postgres://kesha_app:$([Uri]::EscapeDataString($dbPassword))@127.0.0.1:5432/kesha_ai?sslmode=disable"
-Remove-Variable -Name dbPassword
-try {
-    go run ./cmd/bot
-}
-finally {
-    $env:DATABASE_URL = $previousDbString
-    Remove-Variable -Name previousDbString
-}
+go run ./cmd/bot
 ```
 
 Бот проверит подключение к PostgreSQL перед запуском Long Polling. Если база недоступна, запуск завершится с ошибкой. После успешного запуска отправь боту текстовое сообщение в Telegram. Для остановки нажми `Ctrl+C` в терминале.
+
+При текстовых сообщениях от известного отправителя бот находит или создаёт пользователя в таблице `users`. После нескольких сообщений проверь в DBeaver, что для одного Telegram ID существует одна запись:
+
+```sql
+SELECT id, telegram_id, created_at FROM users ORDER BY id;
+```
 
 ## Тесты и отладка
 
@@ -40,7 +38,13 @@ finally {
 go test ./...
 ```
 
-Для отладки в VS Code установи расширение **Go** и выбери конфигурацию **Go: KeshaAI** в панели **Run and Debug**. Запусти VS Code с переменными окружения `KeshaAITelegramToken`, `ProxyAPIKey` и `DATABASE_URL`. Нажми `F5` для запуска отладчика.
+Интеграционный тест поиска и создания пользователей запускается при заданных `KeshaAITestDatabaseDSN` и `KeshaAITestDatabasePassword` для отдельной базы `kesha_test` с применёнными миграциями и ролью `kesha_app`. Тест создаёт записи в этой базе.
+
+```sh
+go test ./internal/postgres -run TestGetOrCreateUser -count=1
+```
+
+Для отладки в VS Code установи расширение **Go** и выбери конфигурацию **Go: KeshaAI** в панели **Run and Debug**. Запусти VS Code с переменными окружения `KeshaAITelegramToken`, `ProxyAPIKey` и `KeshaAIDataBaseAppPassword`. Нажми `F5` для запуска отладчика.
 
 ### Проверка PostgreSQL
 
@@ -50,14 +54,16 @@ go test ./...
 .\utils\dbcheck.ps1
 ```
 
-Скрипт запросит пароль роли с маскированием ввода, передаст строку подключения к локальной базе `kesha_ai` в переменной `DATABASE_URL` и запустит `go run ./cmd/dbcheck`. При успехе утилита выведет результат `SELECT 1`, роль и имя базы, затем завершится.
+Скрипт запустит `go run ./cmd/dbcheck`. Утилита использует `postgres.dsn` и `KeshaAIDataBaseAppPassword`, как основной бот. При успехе выведет результат `SELECT 1`, роль и имя базы, затем завершится.
 
 ## Устройство проекта
 
 | Каталог | Назначение |
 | --- | --- |
-| [`cmd/bot`](cmd/bot) | Запуск, конфигурация и обработка сообщений |
+| [`cmd/bot`](cmd/bot) | Запуск и обработка сообщений |
 | [`cmd/dbcheck`](cmd/dbcheck) | Ручная проверка подключения к PostgreSQL |
+| [`internal/config`](internal/config) | Загрузка настроек и получение пароля PostgreSQL |
+| [`internal/postgres`](internal/postgres) | Пул соединений PostgreSQL и доступ к данным пользователей |
 | [`internal/telegram`](internal/telegram) | Опрос Telegram Bot API и отправка ответов |
 | [`internal/ai`](internal/ai) | Клиент OpenAI-совместимого Chat Completions API |
 | [`docs`](docs) | [План развития](docs/KeshaAI_roadmap.md) и [описание long polling](docs/KeshaAI_long_polling.md) |
@@ -70,4 +76,4 @@ go test ./...
 
 ## Данные и доступ
 
-Бот передаёт текст сообщений на адрес API из `config.json` и пишет в локальный лог идентификаторы чата и отправителя, а также фрагменты вопроса и ответа. В текущей версии нет списка разрешённых пользователей и лимитов на запросы от отдельного пользователя. Для локальных экспериментов используй тестового бота и сообщения без конфиденциальных данных.
+Бот хранит Telegram ID известных отправителей в PostgreSQL, передаёт текст сообщений на адрес API из `config.json` и пишет в локальный лог идентификаторы чата и отправителя, а также фрагменты вопроса и ответа. В текущей версии нет списка разрешённых пользователей и лимитов на запросы от отдельного пользователя. Для локальных экспериментов используй тестового бота и сообщения без конфиденциальных данных.

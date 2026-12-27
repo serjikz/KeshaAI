@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"KeshaAI/internal/config"
+	"KeshaAI/internal/postgres"
 )
 
 func main() {
@@ -17,19 +17,22 @@ func main() {
 }
 
 func run() error {
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		return fmt.Errorf("переменная окружения DATABASE_URL не задана или пуста")
+	password, err := config.PostgresPassword()
+	if err != nil {
+		return err
+	}
+	cfg, err := config.LoadPostgres("config.json")
+	if err != nil {
+		return err
 	}
 
 	// Один контекст ограничивает время подключения и обоих запросов.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), postgres.ConnectTimeout)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := postgres.NewPool(ctx, cfg.DSN, password)
 	if err != nil {
-		// Ошибка разбора DSN может содержать учётные данные.
-		return fmt.Errorf("не удалось создать пул: проверь DATABASE_URL")
+		return err
 	}
 	defer pool.Close()
 
